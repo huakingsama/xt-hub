@@ -36,8 +36,8 @@ except Exception:
     HAVE_PIL = False
 
 APP_NAME = "XT-HUB 客户端"
-VER = "v1.7"   # 显示用
-VERNUM = "1.7"  # 跟服务器比大小用
+VER = "v1.8"   # 显示用
+VERNUM = "1.8"  # 跟服务器比大小用
 HUB_PORT = 8000
 CAM_PORT = 8090     # 相机画面（MJPEG）
 MAP_PORT = 8091     # 实时地图（PNG）
@@ -342,6 +342,12 @@ class DownloadDialog(tk.Toplevel):
         self.sub.pack(anchor="w", padx=18, pady=(0, 16))
         self.update_idletasks()
         self.geometry("+%d+%d" % (master.winfo_rootx() + 60, master.winfo_rooty() + 60))
+        self.deiconify(); self.lift()
+        try:
+            self.attributes("-topmost", True)
+        except Exception:
+            pass
+        self.update()
 
     def progress(self, got, total):
         now = time.time()
@@ -751,6 +757,15 @@ class App(tk.Tk):
                          args=("http://%s:%d" % (ip, HUB_PORT), info), daemon=True).start()
 
     def _do_update(self, base, info):
+        # 防死循环：服务器版本 <= 自己的版本时不要更新
+        try:
+            if _vnum(info.get("version", "0")) <= _vnum(VERNUM):
+                messagebox.showinfo(APP_NAME,
+                    "服务器上是 %s，和你现在的 %s 一样。\n"
+                    "（如果刚更新过，说明服务器那边还没换成新包）" % (info.get("version"), VERNUM))
+                return
+        except Exception:
+            pass
         size = info.get("size") or 0
         dlg = DownloadDialog(self, VERNUM, info.get("version", "?"), size)
 

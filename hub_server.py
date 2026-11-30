@@ -862,6 +862,7 @@ def live_page(user, robot):
   <button class=ghost onclick="stackCmd('all','stop')">全部停止</button>
   <span class=sep></span>
   <button class=ghost id=b-mode onclick="setMode()">建图模式</button>
+  <button class=ghost id=b-cam onclick="camMode()">相机 双开 ✓</button>
   <button class=ghost id=b-cap onclick="cap3d()">采集三维</button>
   <span class=flex></span>
   <button onclick=claim()>接管控制权</button>
@@ -1108,6 +1109,16 @@ function capPoll(){
     else if(c.ok===false){b.textContent='采集三维'; alert('采集失败：\n'+(c.log||c.phase||'未知'));}
     else {b.textContent='采集三维';}
   }).catch(function(){ b.disabled=false; b.textContent='采集三维'; });
+}
+function camMode(){
+  var order=['both','rgb','depth','ir'];
+  var lab={both:'相机 双开 ✓',rgb:'相机 彩色 ✓',depth:'相机 深度 ✓',ir:'相机 红外 ✓'};
+  var cur=window._CAM||'both';
+  var next=order[(order.indexOf(cur)+1)%order.length];
+  q('/api/stack/cammode?a='+next,{method:'POST',headers:{'X-Token':TOK}}).then(function(r){
+    if(r&&r.ok){window._CAM=next;var b=document.getElementById('b-cam');if(b)b.textContent=lab[next];}
+    else alert((r&&r.error)||'切换失败');
+  });
 }
 function setMode(){
   var cur=(window._MODE||'radar');
@@ -1524,6 +1535,21 @@ class H(BaseHTTPRequestHandler):
                 return self._json(r)
             except Exception as e:
                 audit(s["u"], "capture3d", str(e)[:60], False)
+                return self._json({"error": "传感器栈服务未响应: %s" % e})
+        if p == "/api/stack/cammode":
+            st = lease_state()
+            if st["token"] != tok:
+                return self._json({"error": "没有控制权，请先接管"})
+            m = (qs.get("a") or ["both"])[0]
+            if m not in ("both", "rgb", "depth", "ir"):
+                return self._json({"error": "a 只能是 both / rgb / depth / ir"})
+            if DEMO:
+                return self._json({"ok": True, "demo": True, "mode": m})
+            try:
+                r = stack_proxy("/cammode?a=" + m, "POST", timeout=150)
+                audit(s["u"], "cammode:" + m, str(r.get("ok")), bool(r.get("ok")))
+                return self._json(r)
+            except Exception as e:
                 return self._json({"error": "传感器栈服务未响应: %s" % e})
         if p == "/api/stack/mode":
             st = lease_state()

@@ -25,6 +25,7 @@ import os
 import re
 import subprocess
 import sys
+import io
 import threading
 import time
 try:
@@ -93,6 +94,25 @@ MODES = {
     "radar": dict(label="纯雷达", script=SH + "~/slam_ctl.sh start", topic="scan"),
     "fused": dict(label="雷达+深度融合", script=SH + "~/slam2_ctl.sh start", topic="scan_fused"),
 }
+
+
+# ---------------------------------------------------------------- 相机模式
+# both: 彩色+深度都跑(默认)  rgb: 只跑彩色  depth: 只跑深度  ir: 红外
+CAM_MODES = {
+    "both":  dict(label="相机 双开", script="bash ~/camera_mode.sh both"),
+    "rgb":   dict(label="相机 彩色", script="bash ~/camera_mode.sh rgb"),
+    "depth": dict(label="相机 深度", script="bash ~/camera_mode.sh depth"),
+    "ir":    dict(label="相机 红外", script="bash ~/camera_mode.sh ir"),
+}
+
+
+def detect_cam_mode():
+    if DRY:
+        return "both"
+    try:
+        return io.open("/tmp/cam_mode").read().strip() or "both"
+    except Exception:
+        return "both"
 
 
 def detect_mode():
@@ -293,6 +313,18 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": code == 0, "mode": m,
                                    "label": MODES[m]["label"],
                                    "topic": MODES[m]["topic"], "out": out[-800:]})
+            finally:
+                LOCK.release()
+        if u.path == "/cammode":
+            m = (qs.get("a") or [""])[0]
+            if m not in CAM_MODES:
+                return self._json({"error": "a 只能是 both / rgb / depth / ir"}, 400)
+            if not LOCK.acquire(blocking=False):
+                return self._json({"error": "另一个操作正在进行，请稍后"}, 409)
+            try:
+                code, out = sh(CAM_MODES[m]["script"], timeout=120)
+                return self._json({"ok": code == 0, "mode": m,
+                                   "label": CAM_MODES[m]["label"], "out": out[-600:]})
             finally:
                 LOCK.release()
         if u.path != "/cmd":

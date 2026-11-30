@@ -13,7 +13,16 @@ stop_all() {
   pkill -9 -f 'astra_camera_no[d]e' 2>/dev/null
   sleep 1
 }
+lowres() {
+  rosparam set /camera/driver/depth_width 320 2>/dev/null
+  rosparam set /camera/driver/depth_height 240 2>/dev/null
+  rosparam set /camera/driver/depth_fps 15 2>/dev/null
+  rosparam set /camera/driver/color_width 320 2>/dev/null
+  rosparam set /camera/driver/color_height 240 2>/dev/null
+  rosparam set /camera/driver/color_fps 15 2>/dev/null
+}
 start_astra() {
+  lowres
   setsid nohup roslaunch astra_launch astra.launch > /tmp/astra.log 2>&1 &
   sleep 7
 }

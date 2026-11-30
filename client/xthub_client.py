@@ -386,6 +386,7 @@ class VideoWindow(tk.Toplevel):
         tk.Toplevel.__init__(self, master)
         self.ip = ip
         self.stop_flag = False
+        self._gen = 0
         self.cur = None
         self._img = None
 
@@ -422,12 +423,11 @@ class VideoWindow(tk.Toplevel):
 
     # ---------------- 切换通道
     def play(self, key):
-        self.stop_flag = True          # 让上一个线程退出
-        time.sleep(0.05)
-        self.stop_flag = False
+        self._gen += 1                 # 代数自增：老线程看到代数变了就自己退出
+        gen = self._gen
         self.cur = key
         self.lbl.config(text="连接中 …", image="")
-        threading.Thread(target=self._worker, args=(key,), daemon=True).start()
+        threading.Thread(target=self._worker, args=(key, gen), daemon=True).start()
 
     def _chan(self, key):
         for c in self.CHANNELS:
@@ -435,26 +435,26 @@ class VideoWindow(tk.Toplevel):
                 return c
         return self.CHANNELS[0]
 
-    def _worker(self, key):
+    def _worker(self, key, gen):
         _k, label, port, kind, path = self._chan(key)
         url = "http://%s:%d%s" % (self.ip, port, path)
-        while not self.stop_flag:
+        while gen == self._gen and not self.stop_flag:
             try:
                 if kind == "mjpeg":
-                    self._stream(url)
+                    self._stream(url, gen)
                 else:
-                    self._poll(url)
+                    self._poll(url, gen)
             except Exception as e:
                 self._text("%s\n\n连不上：%s\n（车上对应服务可能没启动，控制台点『全部启动』）"
                            % (label, e))
                 time.sleep(2)
 
     # ---------------- MJPEG 拉流（只画最新一帧，永不积压）
-    def _stream(self, url):
+    def _stream(self, url, gen):
         resp = urllib.request.urlopen(url, timeout=4)
         buf = b""
         dropped = 0
-        while not self.stop_flag:
+        while gen == self._gen and not self.stop_flag:
             chunk = resp.read(16384)
             if not chunk:
                 buf = b""
@@ -477,19 +477,21 @@ class VideoWindow(tk.Toplevel):
             if not frames:
                 continue
             dropped += max(0, len(frames) - 1)
-            self._draw(frames[-1])
+            self._draw(frames[-1], gen)
 
     # ---------------- PNG 轮询
-    def _poll(self, url):
-        while not self.stop_flag:
+    def _poll(self, url, gen):
+        while gen == self._gen and not self.stop_flag:
             sep = "&" if "?" in url else "?"
             data = urllib.request.urlopen(url + sep + "t=%d" % int(time.time() * 1000),
                                           timeout=6).read()
             if data:
-                self._draw(data)
+                self._draw(data, gen)
             time.sleep(0.25)
 
-    def _draw(self, raw):
+    def _draw(self, raw, gen=None):
+        if gen is not None and gen != self._gen:
+            return
         try:
             im = Image.open(io.BytesIO(raw))
             im.load()
@@ -516,6 +518,7 @@ class VideoWindow(tk.Toplevel):
 
     def close(self):
         self.stop_flag = True
+        self._gen += 1
         self.destroy()
 
 
